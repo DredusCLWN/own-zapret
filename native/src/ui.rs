@@ -181,6 +181,25 @@ impl Ui {
         if [TOGGLE, SAVE].contains(&id) {
             SetPropW(self.h(id), w!("OZ.Primary"), 1usize as _);
         }
+        // Глифы Segoe Fluent/MDL2: иконка слева от подписи.
+        let glyph: u16 = match id {
+            HOME => 0xE80F,
+            DIAGNOSTICS => 0xE9D9,
+            SETTINGS => 0xE713,
+            ABOUT => 0xE946,
+            TOGGLE => 0xE7E8,
+            STOP => 0xE711,
+            TELEGRAM => 0xE724,
+            OPEN_TG => 0xE8A7,
+            UPDATE_NOW => 0xE895,
+            HOSTS => 0xE72C,
+            ADMIN => 0xE72E,
+            _ => 0,
+        };
+        if glyph != 0 {
+            SetPropW(self.h(id), w!("OZ.Icon"), glyph as usize as _);
+        }
+        theme::style_button(self.h(id));
         theme::set_tone(
             self.h(id),
             match id {
@@ -453,6 +472,7 @@ impl Ui {
         if !self.h(PROFILE).is_null() {
             theme::style_field(self.h(PROFILE), true, self.dpi);
         }
+        theme::init_icon_font(self.dpi);
     }
     fn h(&self, id: u16) -> HWND {
         self.controls.get(&id).map(|c| c.hwnd).unwrap_or(null_mut())
@@ -582,7 +602,11 @@ impl Ui {
         let hdc = BeginPaint(self.hwnd, &mut ps);
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(self.hwnd, &mut r);
-        theme::fill(hdc, &r, theme::BACKGROUND);
+        // Двойная буферизация: вся подложка рисуется в оффскрин-DC, без мерцания.
+        let mem = CreateCompatibleDC(hdc);
+        let bmp = CreateCompatibleBitmap(hdc, r.right, r.bottom);
+        let old = SelectObject(mem, bmp);
+        theme::fill(mem, &r, theme::BACKGROUND);
         let s = self.dpi as f64 / 96.0;
         let side = RECT {
             left: 0,
@@ -590,7 +614,7 @@ impl Ui {
             right: (180.0 * s) as i32,
             bottom: r.bottom,
         };
-        theme::fill(hdc, &side, theme::SIDEBAR);
+        theme::fill(mem, &side, theme::SIDEBAR);
         if self.page == HOME {
             for (top, bottom) in [(128, 382), (408, 571)] {
                 let panel = RECT {
@@ -599,7 +623,7 @@ impl Ui {
                     right: r.right - (28.0 * s) as i32,
                     bottom: (bottom as f64 * s) as i32,
                 };
-                theme::panel(hdc, &panel, self.dpi);
+                theme::panel(mem, &panel, self.dpi);
             }
         }
         let line = RECT {
@@ -608,7 +632,31 @@ impl Ui {
             right: r.right - (28.0 * s) as i32,
             bottom: r.bottom - (82.0 * s) as i32 + 1,
         };
-        theme::fill(hdc, &line, theme::BORDER);
+        theme::fill(mem, &line, theme::BORDER);
+        // Индикатор состояния: цветная точка слева от статусной строки.
+        if let Some(c) = self.controls.get(&STATUS) {
+            let mut cr: RECT = std::mem::zeroed();
+            GetWindowRect(c.hwnd, &mut cr);
+            let mut p = POINT {
+                x: cr.left - (14.0 * s) as i32,
+                y: (cr.top + cr.bottom) / 2,
+            };
+            ScreenToClient(self.hwnd, &mut p);
+            let color = if !GetPropW(c.hwnd, w!("OZ.Error")).is_null() {
+                theme::ERROR
+            } else {
+                theme::SUCCESS
+            };
+            let brush = CreateSolidBrush(color);
+            let ob = SelectObject(mem, brush);
+            Ellipse(mem, p.x - 4, p.y - 4, p.x + 5, p.y + 5);
+            SelectObject(mem, ob);
+            DeleteObject(brush);
+        }
+        BitBlt(hdc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+        DeleteObject(bmp);
         EndPaint(self.hwnd, &ps);
     }
     unsafe fn enabled(&self) {
@@ -897,6 +945,7 @@ impl Ui {
     }
     unsafe fn show(&self) {
         ShowWindow(self.hwnd, SW_RESTORE);
+        AnimateWindow(self.hwnd, 220, AW_BLEND);
         SetForegroundWindow(self.hwnd);
     }
     unsafe fn exit(&self) {
@@ -1164,6 +1213,7 @@ pub fn run(root: PathBuf, bundle: PathBuf, offline: bool, auto_exit: Option<u64>
         UI.with(|s| *s.borrow_mut() = Some(ui));
         SetTimer(hwnd, 1, 150, None);
         ShowWindow(hwnd, SW_SHOW);
+        AnimateWindow(hwnd, 220, AW_BLEND);
         UpdateWindow(hwnd);
         let mut msg: MSG = std::mem::zeroed();
         loop {

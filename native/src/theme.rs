@@ -1,11 +1,14 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::ptr::null_mut;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        UI::{Controls::*, WindowsAndMessaging::*},
+        UI::{
+            Controls::*, HiDpi::*, Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE}, WindowsAndMessaging::*,
+        },
     },
     core::w,
 };
@@ -170,6 +173,111 @@ pub unsafe fn panel(hdc: HDC, r: &RECT, dpi: u32) {
     DeleteObject(brush);
     DeleteObject(pen);
 }
+thread_local! {
+    static ICON_FONT: std::cell::UnsafeCell<HFONT> = const { std::cell::UnsafeCell::new(null_mut()) };
+    static ICON_FONT_TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Шрифт глифов: Segoe Fluent Icons, иначе Segoe MDL2 Assets, иначе null (иконки отключены).
+pub unsafe fn init_icon_font(dpi: u32) {
+    if ICON_FONT_TRIED.with(|t| t.get()) {
+        return;
+    }
+    ICON_FONT_TRIED.with(|t| t.set(true));
+    let height = (18 * dpi as i32 / 96).max(14);
+    for face in ["Segoe Fluent Icons", "Segoe MDL2 Assets"] {
+        let face_w: Vec<u16> = face.encode_utf16().chain(std::iter::once(0)).collect();
+        let font = CreateFontW(
+            -height,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            0,
+            0,
+            CLEARTYPE_QUALITY as u32,
+            0,
+            face_w.as_ptr(),
+        );
+        let hdc = GetDC(null_mut());
+        let mut name = vec![0u16; 64];
+        let n = GetTextFaceW(hdc, 63, name.as_mut_ptr());
+        ReleaseDC(null_mut(), hdc);
+        let actual = String::from_utf16_lossy(&name[..n.max(0) as usize]);
+        if actual == face {
+            ICON_FONT.with(|c| *c.get() = font);
+            return;
+        }
+        DeleteObject(font);
+    }
+}
+pub unsafe fn icon_font() -> HFONT {
+    ICON_FONT.with(|c| *c.get())
+}
+
+/// Клик-подкласс: подсветка кнопки при наведении курсора.
+unsafe extern "system" fn button_proc(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        RemoveWindowSubclass(hwnd, Some(button_proc), id);
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    match msg {
+        WM_MOUSEMOVE => {
+            if GetPropW(hwnd, w!("OZ.Hover")).is_null() {
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0xFFFFFFFF,
+                };
+                TrackMouseEvent(&mut track);
+                SetPropW(hwnd, w!("OZ.Hover"), 1usize as _);
+                InvalidateRect(hwnd, null_mut(), 0);
+            }
+        }
+        WM_MOUSELEAVE if !GetPropW(hwnd, w!("OZ.Hover")).is_null() => {
+            RemovePropW(hwnd, w!("OZ.Hover"));
+            InvalidateRect(hwnd, null_mut(), 0);
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+
+pub unsafe fn style_button(hwnd: HWND) {
+    SetWindowSubclass(hwnd, Some(button_proc), 2, 0);
+}
+
+unsafe fn draw_glyph(hdc: HDC, font: HFONT, glyph: u16, x: i32, r: &RECT) {
+    let old = SelectObject(hdc, font);
+    let mut gr = RECT {
+        left: x,
+        top: r.top,
+        right: x + 28,
+        bottom: r.bottom,
+    };
+    let g = [glyph];
+    DrawTextW(
+        hdc,
+        g.as_ptr(),
+        1,
+        &mut gr,
+        DT_SINGLELINE | DT_VCENTER | DT_CENTER,
+    );
+    SelectObject(hdc, old);
+}
+
 pub unsafe fn colors(hwnd: HWND, hdc: HDC) -> LRESULT {
     let bg = if !GetPropW(hwnd, w!("OZ.Input")).is_null() {
         FIELD
@@ -208,26 +316,56 @@ pub unsafe fn draw_button(item: &DRAWITEMSTRUCT) -> bool {
     let selected = !GetPropW(hwnd, w!("OZ.Selected")).is_null();
     let primary = !GetPropW(hwnd, w!("OZ.Primary")).is_null();
     let tone = GetPropW(hwnd, w!("OZ.Tone")) as usize;
+    let hover = !GetPropW(hwnd, w!("OZ.Hover")).is_null() && !disabled && !pressed;
     let semantic = match tone {
-        1 => Some((rgb(157, 180, 144), BACKGROUND, rgb(137, 159, 124))),
-        2 => Some((rgb(86, 53, 53), rgb(242, 214, 208), rgb(104, 62, 61))),
-        3 => Some((rgb(57, 84, 107), rgb(232, 240, 247), rgb(47, 72, 93))),
+        1 => Some((
+            rgb(157, 180, 144),
+            rgb(170, 193, 157),
+            BACKGROUND,
+            rgb(137, 159, 124),
+        )),
+        2 => Some((
+            rgb(86, 53, 53),
+            rgb(99, 61, 61),
+            rgb(242, 214, 208),
+            rgb(104, 62, 61),
+        )),
+        3 => Some((
+            rgb(57, 84, 107),
+            rgb(66, 96, 121),
+            rgb(232, 240, 247),
+            rgb(47, 72, 93),
+        )),
         _ => None,
     };
     let background = if nav {
-        if selected || pressed { PANEL } else { SIDEBAR }
-    } else if let Some((normal, _, down)) = semantic.filter(|_| !disabled) {
-        if pressed { down } else { normal }
+        if selected || pressed {
+            PANEL
+        } else if hover {
+            rgb(38, 40, 44)
+        } else {
+            SIDEBAR
+        }
+    } else if let Some((normal, hov, _, down)) = semantic.filter(|_| !disabled) {
+        if pressed { down } else if hover { hov } else { normal }
     } else if primary && !disabled {
-        if pressed { rgb(169, 139, 109) } else { ACCENT }
+        if pressed {
+            rgb(169, 139, 109)
+        } else if hover {
+            rgb(207, 176, 142)
+        } else {
+            ACCENT
+        }
     } else if pressed {
-        rgb(58, 60, 65)
+        rgb(43, 45, 49)
+    } else if hover {
+        rgb(60, 63, 68)
     } else {
         rgb(49, 52, 56)
     };
     let foreground = if disabled {
         rgb(132, 133, 132)
-    } else if let Some((_, text, _)) = semantic {
+    } else if let Some((_, _, text, _)) = semantic {
         text
     } else if primary {
         BACKGROUND
@@ -281,7 +419,27 @@ pub unsafe fn draw_button(item: &DRAWITEMSTRUCT) -> bool {
     let old_f = SelectObject(hdc, font as _);
     SetBkMode(hdc, TRANSPARENT as i32);
     SetTextColor(hdc, foreground);
-    if nav {
+    let mut align = if nav { DT_LEFT } else { DT_CENTER };
+    let glyph = GetPropW(hwnd, w!("OZ.Icon")) as u16;
+    let ifont = if glyph != 0 { icon_font() } else { null_mut() };
+    if !ifont.is_null() {
+        let scale = GetDpiForWindow(hwnd).max(96) as f64 / 96.0;
+        let icon_w = (18.0 * scale) as i32;
+        let gap = (10.0 * scale) as i32;
+        let mut size = SIZE::default();
+        GetTextExtentPoint32W(hdc, text.as_ptr(), n as i32, &mut size);
+        if nav {
+            let x = rect.left + (14.0 * scale) as i32;
+            draw_glyph(hdc, ifont, glyph, x, &rect);
+            rect.left = x + icon_w + gap;
+        } else {
+            let group = icon_w + gap + size.cx;
+            let x = rect.left + ((rect.right - rect.left) - group) / 2;
+            draw_glyph(hdc, ifont, glyph, x, &rect);
+            rect.left = x + icon_w + gap;
+        }
+        align = DT_LEFT;
+    } else if nav {
         rect.left += 18;
     }
     DrawTextW(
@@ -289,7 +447,7 @@ pub unsafe fn draw_button(item: &DRAWITEMSTRUCT) -> bool {
         text.as_ptr(),
         n as i32,
         &mut rect,
-        DT_VCENTER | DT_SINGLELINE | if nav { DT_LEFT } else { DT_CENTER },
+        DT_VCENTER | DT_SINGLELINE | align,
     );
     SelectObject(hdc, old_f);
     if item.itemState & ODS_FOCUS != 0 {
