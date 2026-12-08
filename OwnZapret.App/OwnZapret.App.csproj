@@ -1,5 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- FROZEN: легаси WPF-версия. Актуальное приложение — native/ (Rust). -->
+
   <ItemGroup>
     <ProjectReference Include="..\OwnZapret.Core\OwnZapret.Core.csproj" />
   </ItemGroup>
