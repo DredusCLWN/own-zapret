@@ -129,16 +129,18 @@ unsafe extern "system" fn field_proc(
 pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | ((g as u32) << 8) | ((b as u32) << 16)
 }
-pub const BACKGROUND: u32 = rgb(33, 35, 38);
-pub const SIDEBAR: u32 = rgb(26, 28, 31);
-pub const PANEL: u32 = rgb(42, 44, 48);
-pub const FIELD: u32 = rgb(31, 33, 36);
-pub const BORDER: u32 = rgb(65, 67, 72);
-pub const TEXT: u32 = rgb(238, 234, 228);
-pub const MUTED: u32 = rgb(173, 173, 170);
-pub const ACCENT: u32 = rgb(196, 164, 130);
-pub const ERROR: u32 = rgb(225, 162, 151);
-pub const SUCCESS: u32 = rgb(167, 188, 153);
+// Палитра в духе Codex: глубокий нейтральный charcoal, hairline-рамки,
+// мягкий светлый текст и один спокойный мятный акцент.
+pub const BACKGROUND: u32 = rgb(13, 15, 17);
+pub const SIDEBAR: u32 = rgb(18, 20, 23);
+pub const PANEL: u32 = rgb(24, 27, 31);
+pub const FIELD: u32 = rgb(17, 19, 22);
+pub const BORDER: u32 = rgb(42, 47, 53);
+pub const TEXT: u32 = rgb(232, 235, 238);
+pub const MUTED: u32 = rgb(139, 146, 153);
+pub const ACCENT: u32 = rgb(94, 205, 165);
+pub const ERROR: u32 = rgb(240, 118, 118);
+pub const SUCCESS: u32 = rgb(94, 205, 165);
 
 #[repr(usize)]
 #[derive(Clone, Copy)]
@@ -319,22 +321,22 @@ pub unsafe fn draw_button(item: &DRAWITEMSTRUCT) -> bool {
     let hover = !GetPropW(hwnd, w!("OZ.Hover")).is_null() && !disabled && !pressed;
     let semantic = match tone {
         1 => Some((
-            rgb(157, 180, 144),
-            rgb(170, 193, 157),
-            BACKGROUND,
-            rgb(137, 159, 124),
+            rgb(35, 62, 51),
+            rgb(42, 74, 60),
+            rgb(151, 224, 194),
+            rgb(28, 50, 41),
         )),
         2 => Some((
-            rgb(86, 53, 53),
-            rgb(99, 61, 61),
-            rgb(242, 214, 208),
-            rgb(104, 62, 61),
+            rgb(72, 40, 42),
+            rgb(88, 48, 50),
+            rgb(244, 205, 205),
+            rgb(58, 32, 34),
         )),
         3 => Some((
-            rgb(57, 84, 107),
-            rgb(66, 96, 121),
-            rgb(232, 240, 247),
-            rgb(47, 72, 93),
+            rgb(40, 58, 78),
+            rgb(48, 70, 94),
+            rgb(214, 232, 247),
+            rgb(32, 47, 64),
         )),
         _ => None,
     };
@@ -342,33 +344,34 @@ pub unsafe fn draw_button(item: &DRAWITEMSTRUCT) -> bool {
         if selected || pressed {
             PANEL
         } else if hover {
-            rgb(38, 40, 44)
+            rgb(21, 24, 28)
         } else {
             SIDEBAR
         }
     } else if let Some((normal, hov, _, down)) = semantic.filter(|_| !disabled) {
         if pressed { down } else if hover { hov } else { normal }
     } else if primary && !disabled {
+        // Светлая primary-кнопка на тёмном фоне — приём Codex/OpenAI.
         if pressed {
-            rgb(169, 139, 109)
+            rgb(201, 206, 212)
         } else if hover {
-            rgb(207, 176, 142)
+            rgb(245, 247, 249)
         } else {
-            ACCENT
+            rgb(232, 235, 238)
         }
     } else if pressed {
-        rgb(43, 45, 49)
+        rgb(25, 28, 32)
     } else if hover {
-        rgb(60, 63, 68)
+        rgb(39, 44, 50)
     } else {
-        rgb(49, 52, 56)
+        rgb(31, 35, 40)
     };
     let foreground = if disabled {
-        rgb(132, 133, 132)
+        rgb(110, 116, 122)
     } else if let Some((_, _, text, _)) = semantic {
         text
     } else if primary {
-        BACKGROUND
+        rgb(16, 18, 20)
     } else if selected {
         ACCENT
     } else {
