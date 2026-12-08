@@ -1,0 +1,236 @@
+<UserControl x:Class="OwnZapret.App.Views.Pages.HomePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="Профили"
+                       Style="{StaticResource PageTitleStyle}" />
+            <TextBlock Text="Выберите стратегию обхода для вашей сети"
+                       Style="{StaticResource PageSubtitleStyle}" />
+            <TextBlock Text="{Binding BootstrapStatus}"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource MutedTextBrush}"
+                       Margin="0,12,0,0"
+                       Visibility="{Binding BootstrapStatus, Converter={StaticResource NullToVisibilityConverter}}" />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Style="{StaticResource ActionPanelCardStyle}"
+                Margin="0,0,0,16">
+            <StackPanel>
+                <WrapPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource TelegramAccentButtonStyle}"
+                            Command="{Binding ToggleTelegramCommand}"
+                            Margin="0,0,10,10">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Send24"
+                                           FontSize="18"
+                                           Margin="0,0,8,0" />
+                            <TextBlock Text="{Binding TelegramButtonLabel}"
+                                       FontWeight="SemiBold"
+                                       FontSize="14" />
+                        </StackPanel>
+                    </Button>
+
+                    <ui:Button Content="Открыть в Telegram"
+                               Appearance="Secondary"
+                               Command="{Binding OpenTelegramCommand}"
+                               Margin="0,0,10,10"
+                               Visibility="{Binding IsTelegramActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                    <ui:Button Content="Тест лучшего пресета"
+                               Appearance="Primary"
+                               Command="{Binding RunStrategyTestCommand}"
+                               Margin="0,0,10,10"
+                               Visibility="{Binding StrategyTest.IsRunning, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
+
+                    <Button Style="{StaticResource DangerButtonStyle}"
+                            Command="{Binding CancelStrategyTestCommand}"
+                            Margin="0,0,10,10"
+                            Visibility="{Binding StrategyTest.IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Stop24"
+                                           FontSize="16"
+                                           Margin="0,0,8,0" />
+                            <TextBlock Text="Остановить тест"
+                                       FontWeight="SemiBold"
+                                       FontSize="14" />
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="{Binding TelegramStatusText}"
+                           Foreground="{StaticResource MutedTextBrush}"
+                           FontSize="13" />
+
+                <Border Margin="0,12,0,0"
+                        CornerRadius="4"
+                        ClipToBounds="True"
+                        Visibility="{Binding StrategyTest.IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ProgressBar Style="{StaticResource TestProgressBarStyle}"
+                                 Maximum="100"
+                                 Value="{Binding StrategyTest.Progress}" />
+                </Border>
+
+                <TextBlock Text="{Binding StrategyTest.Status}"
+                           Margin="0,8,0,0"
+                           Foreground="{StaticResource MutedTextBrush}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding StrategyTest.Status, Converter={StaticResource NullToVisibilityConverter}}" />
+
+                <TextBlock Text="{Binding StrategyTest.RecommendedProfile, StringFormat=Лучший: {0}}"
+                           Margin="0,6,0,0"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource AccentGreenBrush}"
+                           Visibility="{Binding StrategyTest.RecommendedProfile, Converter={StaticResource NullToVisibilityConverter}}" />
+
+                <Border Margin="0,16,0,0"
+                        Padding="14"
+                        Background="#0B1220"
+                        BorderBrush="#243044"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                    <StackPanel>
+                        <TextBlock Text="Починить доступ"
+                                   FontWeight="SemiBold"
+                                   FontSize="14"
+                                   Foreground="#F1F5F9" />
+                        <TextBlock Text="Списки → hosts → подбор и включение лучшего пресета"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Margin="0,4,0,12" />
+
+                        <WrapPanel Orientation="Horizontal">
+                            <ui:Button Content="Запустить"
+                                       Appearance="Primary"
+                                       Command="{Binding RunFixAccessCommand}"
+                                       Margin="0,0,10,0"
+                                       Visibility="{Binding FixAccess.IsRunning, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
+
+                            <Button Style="{StaticResource DangerButtonStyle}"
+                                    Command="{Binding CancelFixAccessCommand}"
+                                    Visibility="{Binding FixAccess.IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="Stop24"
+                                                   FontSize="16"
+                                                   Margin="0,0,8,0" />
+                                    <TextBlock Text="Остановить"
+                                               FontWeight="SemiBold"
+                                               FontSize="14" />
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+
+                        <Border Margin="0,12,0,0"
+                                CornerRadius="4"
+                                ClipToBounds="True"
+                                Visibility="{Binding FixAccess.IsRunning, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <ProgressBar Style="{StaticResource TestProgressBarStyle}"
+                                         Maximum="100"
+                                         Value="{Binding FixAccess.Progress}" />
+                        </Border>
+
+                        <TextBlock Text="{Binding FixAccess.Status}"
+                                   Margin="0,8,0,0"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding FixAccess.Status, Converter={StaticResource NullToVisibilityConverter}}" />
+
+                        <TextBlock Text="{Binding FixAccess.Summary}"
+                                   Margin="0,6,0,0"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentGreenBrush}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding FixAccess.Summary, Converter={StaticResource NullToVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <ListBox Grid.Row="2"
+                 Style="{StaticResource ProfileListBoxStyle}"
+                 ItemsSource="{Binding Profiles}"
+                 SelectedItem="{Binding SelectedProfile}">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Width="4"
+                                Height="36"
+                                CornerRadius="2"
+                                Margin="0,0,14,0"
+                                VerticalAlignment="Center"
+                                Background="#334155"
+                                Opacity="0.2">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#334155" />
+                                    <Setter Property="Opacity" Value="0.2" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                     Value="True">
+                                            <Setter Property="Background" Value="{StaticResource AccentTealBrush}" />
+                                            <Setter Property="Opacity" Value="1" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding DisplayName}"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F1F5F9" />
+                            <TextBlock Text="{Binding FileName}"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       FontSize="12"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+
+                        <Border Grid.Column="2"
+                                Background="#1A3A34"
+                                CornerRadius="10"
+                                Padding="8,4"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding IsUserGenerated, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Свой"
+                                       Foreground="{StaticResource AccentGreenBrush}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <Border Grid.RowSpan="3"
+                Background="#CC0A0D14"
+                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                <ui:ProgressRing Width="40"
+                                 Height="40"
+                                 IsIndeterminate="True" />
+                <TextBlock Text="Запуск zapret…"
+                           Margin="0,16,0,0"
+                           Foreground="{StaticResource MutedTextBrush}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

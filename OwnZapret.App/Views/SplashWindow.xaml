@@ -1,0 +1,103 @@
+<ui:FluentWindow x:Class="OwnZapret.App.Views.SplashWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Own Zapret"
+                 Width="440"
+                 Height="260"
+                 WindowStartupLocation="CenterScreen"
+                 ResizeMode="NoResize"
+                 WindowStyle="None"
+                 ShowInTaskbar="False"
+                 Icon="pack://application:,,,/Assets/app-icon.png"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 ui:Design.Background="{DynamicResource ApplicationBackgroundBrush}"
+                 ui:Design.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <Border Margin="1"
+            CornerRadius="18"
+            BorderBrush="#243044"
+            BorderThickness="1"
+            Background="{StaticResource AppAmbientGradientBrush}">
+        <Grid Margin="28,26">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal">
+                <Border Width="44"
+                        Height="44"
+                        CornerRadius="12"
+                        Background="#141B26"
+                        BorderBrush="#2DD4BF"
+                        BorderThickness="1"
+                        Margin="0,0,14,0">
+                    <Image Source="pack://application:,,,/Assets/app-icon.png"
+                           Width="28"
+                           Height="28"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Own Zapret"
+                               FontSize="24"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="Подготовка интерфейса"
+                               FontSize="12"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               Margin="0,2,0,0" />
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock x:Name="StatusText"
+                       Grid.Row="1"
+                       Margin="0,22,0,0"
+                       Text="Инициализация…"
+                       FontSize="14"
+                       Foreground="{StaticResource MutedTextBrush}"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Top" />
+
+            <Grid Grid.Row="2" Margin="0,18,0,0">
+                <Border Height="6"
+                        CornerRadius="3"
+                        Background="#0B1220" />
+                <Border x:Name="ProgressGlow"
+                        Height="6"
+                        CornerRadius="3"
+                        HorizontalAlignment="Left"
+                        Width="120"
+                        Opacity="0.9">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                            <GradientStop Color="#2DD4BF" Offset="0" />
+                            <GradientStop Color="#34D399" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Border.Triggers>
+                        <EventTrigger RoutedEvent="Loaded">
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                     From="-40"
+                                                     To="360"
+                                                     Duration="0:0:1.4"
+                                                     AutoReverse="True">
+                                        <DoubleAnimation.EasingFunction>
+                                            <SineEase EasingMode="EaseInOut" />
+                                        </DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                    </Border.Triggers>
+                    <Border.RenderTransform>
+                        <TranslateTransform X="0" />
+                    </Border.RenderTransform>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</ui:FluentWindow>

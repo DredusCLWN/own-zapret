@@ -1,0 +1,36 @@
+﻿<Application x:Class="OwnZapret.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:conv="clr-namespace:OwnZapret.App.Converters"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ui:ThemesDictionary Theme="Dark" />
+                <ui:ControlsDictionary />
+                <ResourceDictionary Source="Themes/AppStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <conv:NavActiveConverter x:Key="NavActiveConverter" />
+            <conv:NavIconBrushConverter x:Key="NavIconBrushConverter" />
+            <conv:ZapretStateToBrushConverter x:Key="StateBrushConverter" />
+            <conv:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+            <conv:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
+            <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
+
+            <!-- WPF-UI: бирюзовый акцент вместо системного красного -->
+            <Color x:Key="SystemAccentColor">#2DD4BF</Color>
+            <Color x:Key="SystemAccentColorPrimary">#34D399</Color>
+            <Color x:Key="SystemAccentColorSecondary">#14B8A6</Color>
+            <Color x:Key="SystemAccentColorTertiary">#0D9488</Color>
+            <SolidColorBrush x:Key="SystemAccentColorBrush" Color="#2DD4BF" />
+            <SolidColorBrush x:Key="SystemAccentColorPrimaryBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="SystemAccentColorSecondaryBrush" Color="#14B8A6" />
+            <SolidColorBrush x:Key="SystemAccentColorTertiaryBrush" Color="#0D9488" />
+            <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#64748B" />
+            <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#64748B" />
+            <SolidColorBrush x:Key="SystemFillColorSolidCriticalBrush" Color="#475569" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="OwnZapret.App/OwnZapret.App.csproj" />
+  <Project Path="OwnZapret.Core/OwnZapret.Core.csproj" />
+</Solution>

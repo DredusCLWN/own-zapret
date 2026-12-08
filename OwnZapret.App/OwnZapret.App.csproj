@@ -1,0 +1,42 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\OwnZapret.Core\OwnZapret.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
+    <PackageReference Include="System.Drawing.Common" Version="9.0.9" />
+    <PackageReference Include="WPF-UI" Version="3.0.5" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>0.2.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app-icon.png" />
+    <Content Include="Assets\app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\flowseal\**\*" Link="flowseal\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Remove="..\flowseal\**\*.backup" />
+    <Content Remove="..\flowseal\service.bat" />
+    <Content Remove="..\flowseal\LICENSE.txt" />
+    <Content Include="..\bundled\tg-ws-proxy\**\*" Link="bundled\tg-ws-proxy\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Remove="..\bundled\tg-ws-proxy\TgWsProxy_windows.exe" />
+    <Content Remove="..\bundled\tg-ws-proxy\TgWsProxy_windows_arm64.exe" />
+    <Content Remove="..\bundled\tg-ws-proxy\TgWsProxy_windows_7_64bit.exe" />
+    <Content Remove="..\bundled\tg-ws-proxy\TgWsProxy_windows_7_32bit.exe" />
+  </ItemGroup>
+
+</Project>
