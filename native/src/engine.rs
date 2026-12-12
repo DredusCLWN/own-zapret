@@ -18,10 +18,23 @@ use windows_sys::Win32::{
     UI::Shell::IsUserAnAdmin,
 };
 
+/// Проверяет, запущено ли приложение с правами администратора.
+///
+/// Использует WinAPI функцию `IsUserAnAdmin()` для определения прав текущего процесса.
+/// Это критично для запуска winws, который требует повышенных привилегий для перехвата
+/// сетевого трафика через WinDivert.
+///
+/// # Returns
+///
+/// `true` если приложение запущено от администратора, иначе `false`.
 pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
+/// Управляемый дочерний процесс с привязкой к Windows Job Object.
+///
+/// Job Object обеспечивает гарантированную остановку всех дочерних процессов
+/// при завершении родительского приложения, даже если они зависли или не реагируют.
 pub struct ManagedChild {
     child: Child,
     job: isize,
@@ -145,17 +158,41 @@ pub fn telegram_args(config: &Value, data: &Path) -> Result<Vec<String>> {
     Ok(args)
 }
 
+/// Управляет жизненным циклом процессов winws и Telegram прокси.
+///
+/// Runtime обеспечивает:
+/// - Запуск и остановку winws с выбранным профилем
+/// - Управление Telegram WS-прокси
+/// - Автоматический перезапуск при падении (watchdog)
+/// - Ограничение частоты перезапусков для предотвращения циклов
+///
+/// Все процессы управляются через Windows Job Objects для гарантированной
+/// остановки при завершении приложения.
 pub struct Runtime {
+    /// Корневая директория приложения (`%LOCALAPPDATA%\OwnZapret`)
     pub root: PathBuf,
+    /// Путь к bundle с Flowseal (winws.exe, lists, lua)
     pub bundle: PathBuf,
+    /// Управляемый процесс winws
     winws: Option<ManagedChild>,
+    /// Управляемый процесс Telegram прокси
     telegram: Option<ManagedChild>,
+    /// Текущий активный профиль (имя BAT-файла)
     pub profile: Option<String>,
+    /// Запрошенный профиль (для отслеживания изменений)
     intended: Option<String>,
+    /// История попыток запуска для ограничения частоты
     attempts: VecDeque<Instant>,
+    /// Время запланированного перезапуска (watchdog)
     restart_at: Option<Instant>,
 }
 impl Runtime {
+    /// Создаёт новый Runtime с указанными корневой директорией и bundle.
+    ///
+    /// # Arguments
+    ///
+    /// * `root` - корневая директория приложения
+    /// * `bundle` - путь к bundle с Flowseal
     pub fn new(root: PathBuf, bundle: PathBuf) -> Self {
         Self {
             root,
@@ -168,17 +205,27 @@ impl Runtime {
             restart_at: None,
         }
     }
+    /// Проверяет, активен ли обход (запущен ли процесс winws).
     pub fn active(&self) -> bool {
         self.winws.is_some()
     }
+    /// Проверяет, активен ли Telegram прокси.
     pub fn telegram_active(&self) -> bool {
         self.telegram.is_some()
     }
+    /// Инициализирует окружение: создаёт директории и восстанавливает winws при необходимости.
+    ///
+    /// Функция выполняет:
+    /// - Создание корневой директории приложения
+    /// - Очистку старых деревьев обновлений
+    /// - Восстановление winws из `zapret.previous` при повреждении основного
+    /// - Распаковку bundle Flowseal при отсутствии winws
     pub fn bootstrap(&self) -> Result<()> {
         fs::create_dir_all(&self.root)?;
+        crate::update::sweep_old_trees(&self.root);
         let live = self.root.join("zapret");
         let previous = self.root.join("zapret.previous");
-        if !live.join("bin/winws.exe").is_file() && previous.join("bin/winws.exe").is_file() {
+        if !crate::update::has_winws(&live) && crate::update::has_winws(&previous) {
             if live.exists() {
                 fs::rename(
                     &live,
@@ -188,9 +235,9 @@ impl Runtime {
             }
             fs::rename(&previous, &live)?;
         }
-        if !live.join("bin/winws.exe").exists() {
+        if !crate::update::has_winws(&live) {
             let source = self.bundle.join("flowseal");
-            if !source.join("bin/winws.exe").exists() {
+            if !crate::update::has_winws(&source) {
                 return Err("Положите flowseal рядом с ownzapret.exe или установите Flowseal через кнопку обновления".into());
             }
             let stage = self
@@ -201,12 +248,32 @@ impl Runtime {
         }
         profiles::prepare(&self.root)
     }
+    /// Останавливает все запущенные процессы (winws и Telegram прокси).
+    ///
+    /// Сбрасывает все внутренние состояния: активный профиль, запланированные перезапуски.
+    /// Процессы завершаются через Drop реализацию ManagedChild (закрытие Job Object).
     pub fn stop(&mut self) {
         self.intended = None;
         self.restart_at = None;
         self.winws = None;
         self.profile = None;
     }
+    /// Запускает обход с указанным профилем.
+    ///
+    /// Функция выполняет:
+    /// 1. Проверку прав администратора (winws требует повышенных привилегий)
+    /// 2. Валидацию имени профиля (должно быть именем .bat файла без путей)
+    /// 3. Остановку предыдущего процесса
+    /// 4. Parсинг BAT-файла и извлечение аргументов для winws
+    /// 5. Запуск winws с подставленными аргументами
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - имя BAT-файла профиля (например, "general (ALT).bat")
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` при успешном запуске или ошибку с описанием проблемы.
     pub fn start(&mut self, name: &str) -> Result<()> {
         if !is_admin() {
             return Err(
@@ -227,14 +294,27 @@ impl Runtime {
             "" => ("12", "12"),
             _ => ("12", "1024-65535"),
         };
-        let arguments = profiles::arguments(
-            &fs::read_to_string(dir.join(relative))?,
-            &format!("{}\\", dir.join("bin").display()),
-            &format!("{}\\", dir.join("lists").display()),
-            tcp,
-            udp,
+        let bat = fs::read_to_string(dir.join(relative))?;
+        let bin = format!("{}\\", dir.join("bin").display());
+        let lists = format!("{}\\", dir.join("lists").display());
+        let lua = format!("{}\\", dir.join("lua").display());
+        let (youtube_options, youtube_profile) = profiles::youtube_ws(&dir);
+        let arguments = profiles::arguments_with(
+            &bat,
+            &profiles::BatVars {
+                bin: &bin,
+                lists: &lists,
+                lua: &lua,
+                tcp,
+                udp,
+                youtube_options: &youtube_options,
+                youtube_profile: &youtube_profile,
+            },
         )?;
-        let mut cmd = Command::new(dir.join("bin/winws.exe"));
+        let mut cmd = Command::new(
+            crate::update::winws_bin(&dir, &bat)
+                .ok_or("В каталоге zapret нет winws.exe или winws2.exe")?,
+        );
         cmd.current_dir(dir.join("bin")).raw_arg(arguments);
         // Enable the feature directly, checking the exit status rather than a localized text fragment.
         let status = Command::new("netsh.exe")

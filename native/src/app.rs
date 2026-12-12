@@ -18,19 +18,40 @@ use std::{
     time::Duration,
 };
 
+/// Действия, отправляемые из UI в worker-поток для выполнения.
+///
+/// Каждое действие соответствует конкретной операции в приложении:
+/// - [`Action::Toggle`]: включение/выключение обхода с выбранным профилем
+/// - [`Action::Stop`]: остановка обхода
+/// - [`Action::Diagnose`]: запуск диагностики доступности целей
+/// - [`Action::Best`]: подбор оптимального профиля на основе диагностики
+/// - [`Action::Update`]: обновление Flowseal с проверкой SHA-256
 pub enum Action {
+    /// Включить/выключить обход с указанным профилем
     Toggle(String),
+    /// Остановить запущенный обход
+    #[allow(dead_code)]
     Stop,
+    /// Включить Telegram прокси
     Telegram,
+    /// Открыть Telegram в браузере
     OpenTelegram,
+    /// Запустить диагностику доступности целей
     Diagnose,
+    /// Подобрать оптимальный профиль на основе диагностики
     Best,
+    /// Автоматически исправить проблемы с доступом
     Fix,
+    /// Обновить Flowseal до последней версии
     Update,
+    /// Обновить системный hosts файл
     Hosts,
     /// Кнопка появится снова вместе с автообновлением приложения.
     #[allow(dead_code)]
     AppUpdate,
+    /// Перезапустить приложение с правами администратора
+    RestartAsAdmin,
+    /// Сохранить настройки в конфигурацию
     Save {
         domains: String,
         targets: String,
@@ -40,15 +61,28 @@ pub enum Action {
         watchdog: bool,
         restart: bool,
     },
+    /// Завершить работу приложения
+    #[allow(dead_code)]
     Quit,
 }
+
+/// События, отправляемые из worker-потока в UI для отображения состояния.
+///
+/// Каждое событие представляет собой результат выполнения действия:
+/// - [`Event::Log`]: сообщение для журнала с цветовой индикацией
+/// - [`Event::Status`]: текущий статус приложения
+/// - [`Event::Busy`]: индикатор занятости (выполняется ли долгая операция)
+/// - [`Event::Ready`]: готовность к работе с загруженными профилями и конфигурацией
 pub enum Event {
     Log(String),
+    #[allow(dead_code)]
     Status(String),
     Busy(bool),
     Ready {
         profiles: Vec<String>,
+        #[allow(dead_code)]
         config: Value,
+        #[allow(dead_code)]
         domains: String,
     },
     State {
@@ -56,6 +90,7 @@ pub enum Event {
         telegram: bool,
         profile: Option<String>,
     },
+    #[allow(dead_code)]
     UpdateAvailable(Option<String>),
 }
 
@@ -280,6 +315,37 @@ pub fn spawn(
                         Action::Stop => {
                             rt.stop();
                             Ok("Обход выключен".into())
+                        }
+                        Action::RestartAsAdmin => {
+                            // Relaunch the app with elevated privileges
+                            let exe = std::env::current_exe()?;
+                            let args: Vec<String> = std::env::args().skip(1).collect();
+                            
+                            unsafe {
+                                use windows_sys::Win32::UI::Shell::ShellExecuteW;
+                                
+                                let verb: Vec<u16> = "runas".encode_utf16().chain(std::iter::once(0)).collect();
+                                let params: Vec<u16> = args.join(" ").encode_utf16().chain(std::iter::once(0)).collect();
+                                let dir: Vec<u16> = exe.parent().unwrap().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+                                let file: Vec<u16> = exe.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+                                
+                                let result = ShellExecuteW(
+                                    std::ptr::null_mut(),
+                                    verb.as_ptr(),
+                                    file.as_ptr(),
+                                    params.as_ptr(),
+                                    dir.as_ptr(),
+                                    1, // SW_SHOWNORMAL
+                                );
+                                
+                                if (result as usize) <= 32 {
+                                    return Err("Не удалось запустить с правами администратора".into());
+                                }
+                            }
+                            
+                            // Signal the worker to stop and exit the current process
+                            worker_cancel.store(true, Ordering::SeqCst);
+                            std::process::exit(0);
                         }
                         Action::Telegram => {
                             if rt.telegram_active() {

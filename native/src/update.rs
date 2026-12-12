@@ -67,16 +67,26 @@ pub fn safe_relative(name: &str) -> Result<PathBuf> {
 }
 
 pub fn install_tree(stage: &Path, live: &Path) -> Result<()> {
-    if !stage.join("bin/winws.exe").is_file() || !stage.join("lists").is_dir() {
+    if !has_winws(stage) || !stage.join("lists").is_dir() {
         return Err("В обновлении отсутствуют bin/winws.exe или lists".into());
     }
     let previous = live.with_file_name("zapret.previous");
     if previous.exists() {
-        fs::remove_dir_all(&previous)?;
+        if let Err(e) = fs::remove_dir_all(&previous) {
+            // Служба WinDivert может удерживать WinDivert64.sys: удаление
+            // невозможно, но переименование работает. Убираем старое дерево
+            // в сторону, вычистим best-effort позже (sweep_old_trees).
+            let trash = live.with_file_name(format!("zapret.old-{}", crate::config::unique()));
+            fs::rename(&previous, &trash)?;
+            eprintln!("step: previous moved to trash ({e})");
+        } else {
+            eprintln!("step: previous removed");
+        }
     }
     let had_live = live.exists();
     if had_live {
         fs::rename(live, &previous)?;
+        eprintln!("step: live moved to previous");
     }
     if let Err(e) = fs::rename(stage, live) {
         if had_live {
@@ -180,6 +190,9 @@ pub fn extract(data: &[u8], dest: &Path, cancel: &AtomicBool) -> Result<()> {
     if zip.len() > 5000 {
         return Err("Слишком много файлов в архиве".into());
     }
+    // Некоторые релизы (например Flowseal 2.0.0) упакованы в одну верхнюю папку:
+    // срезаем её, чтобы bin/ и lists/ легли в корень обновления.
+    let prefix = common_top_dir(&mut zip)?;
     let mut total = 0u64;
     for i in 0..zip.len() {
         check_cancel(cancel)?;
@@ -191,7 +204,15 @@ pub fn extract(data: &[u8], dest: &Path, cancel: &AtomicBool) -> Result<()> {
         {
             return Err("Архив слишком большой или содержит ссылки".into());
         }
-        let path = dest.join(safe_relative(entry.name())?);
+        let name = entry.name();
+        let relative = prefix
+            .as_deref()
+            .and_then(|p| name.strip_prefix(p))
+            .unwrap_or(name);
+        if relative.is_empty() {
+            continue; // Запись самого корневого каталога архива.
+        }
+        let path = dest.join(safe_relative(relative)?);
         if entry.is_dir() {
             fs::create_dir_all(path)?;
             continue;
@@ -207,6 +228,73 @@ pub fn extract(data: &[u8], dest: &Path, cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
+/// Если все записи архива начинаются с одного верхнего каталога — возвращает его с «/».
+fn common_top_dir(zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> Result<Option<String>> {
+    let mut first: Option<String> = None;
+    for i in 0..zip.len() {
+        let head = zip
+            .by_index(i)?
+            .name()
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        match &first {
+            None => first = Some(head),
+            Some(f) if *f != head => return Ok(None),
+            _ => {}
+        }
+    }
+    Ok(first
+        .filter(|h| !h.is_empty() && h != ".")
+        .map(|h| format!("{h}/")))
+}
+
+/// Удаляет остатки старых деревьев (`zapret.old-*`), которые не удалось
+/// удалить сразу из-за удерживаемых драйвером файлов. Ошибки игнорируются.
+pub fn sweep_old_trees(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.filter_map(|e| e.ok()) {
+        let name = entry.file_name();
+        let Some(prefix) = name.to_str().map(|s| s.starts_with("zapret.old-")) else {
+            continue;
+        };
+        if prefix {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Движок в релизах называется по-разному: winws.exe (≤1.x) и winws2.exe (2.x).
+pub fn has_winws(dir: &Path) -> bool {
+    dir.join("bin/winws.exe").is_file() || dir.join("bin/winws2.exe").is_file()
+}
+
+/// Выбирает бинарник winws, который реально вызывает BAT: winws2.exe —
+/// текущий lua-движок (2.x), winws.exe — легаси (≤1.x). Если указанный в
+/// BAT файл отсутствует в дереве, fallback: сначала winws2.exe, затем
+/// winws.exe.
+pub fn winws_bin(dir: &Path, bat: &str) -> Option<std::path::PathBuf> {
+    let bin = dir.join("bin");
+    if let Some(name) = crate::profiles::winws_name(bat) {
+        let p = bin.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let second = bin.join("winws2.exe");
+    if second.is_file() {
+        return Some(second);
+    }
+    let first = bin.join("winws.exe");
+    if first.is_file() {
+        return Some(first);
+    }
+    None
+}
+
 pub fn flowseal(root: &Path, cancel: &AtomicBool, report: &dyn Fn(String)) -> Result<String> {
     let store = crate::config::ConfigStore::new(root);
     let config = store.load()?;
@@ -219,7 +307,7 @@ pub fn flowseal(root: &Path, cancel: &AtomicBool, report: &dyn Fn(String)) -> Re
     let release: Value = serde_json::from_slice(&bytes)?;
     let tag = release["tag_name"].as_str().ok_or("Нет версии релиза")?;
     if config["LastFlowsealVersion"].as_str() == Some(tag)
-        && root.join("zapret/bin/winws.exe").exists()
+        && has_winws(&root.join("zapret"))
     {
         return Ok("Flowseal уже актуален".into());
     }
@@ -254,21 +342,30 @@ pub fn flowseal(root: &Path, cancel: &AtomicBool, report: &dyn Fn(String)) -> Re
     let result = (|| -> Result<String> {
         let extracted = work.join("extract");
         extract(&data, &extracted, cancel)?;
-        let source = if extracted.join("bin/winws.exe").exists() {
+        eprintln!("step: extracted");
+        let source = if has_winws(&extracted) {
             extracted.clone()
         } else {
             fs::read_dir(&extracted)?
                 .filter_map(|e| e.ok())
                 .map(|e| e.path())
-                .find(|p| p.join("bin/winws.exe").is_file())
+                .find(|p| has_winws(p))
                 .ok_or("В архиве не найден winws")?
         };
         let stage = work.join("stage");
         let live = root.join("zapret");
+        eprintln!("step: source={}", source.display());
         if live.exists() {
             copy_tree(&live, &stage)?;
         }
+        eprintln!("step: copied live");
         copy_tree(&source, &stage)?;
+        eprintln!("step: copied source");
+        // 2.x заменил winws.exe на winws2.exe: старый бинарник не должен
+        // оставаться в дереве и перебивать выбор winws_bin.
+        if stage.join("bin/winws2.exe").is_file() && !source.join("bin/winws.exe").is_file() {
+            let _ = fs::remove_file(stage.join("bin/winws.exe"));
+        }
         // Carry forward user edits from the original tree, not the staged vendor tree.
         for name in [
             "list-general.txt",
@@ -303,8 +400,11 @@ pub fn flowseal(root: &Path, cancel: &AtomicBool, report: &dyn Fn(String)) -> Re
             }
         }
         check_cancel(cancel)?;
+        eprintln!("step: pre-install");
         report("Установка с резервной копией…".into());
         install_tree(&stage, &live)?;
+        eprintln!("step: installed");
+        sweep_old_trees(root);
         if let Err(e) = store.update(|v| v["LastFlowsealVersion"] = Value::String(tag.to_owned())) {
             let failed = work.join("failed");
             fs::rename(&live, &failed)?;
@@ -312,8 +412,80 @@ pub fn flowseal(root: &Path, cancel: &AtomicBool, report: &dyn Fn(String)) -> Re
             return Err(e);
         }
         crate::profiles::prepare(root)?;
+        eprintln!("step: prepared");
         Ok(format!("Flowseal {tag} установлен"))
     })();
     let _ = fs::remove_dir_all(&work);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let opts: zip::write::SimpleFileOptions = Default::default();
+            for (name, data) in entries {
+                if name.ends_with('/') {
+                    w.add_directory(*name, opts).unwrap();
+                } else {
+                    w.start_file(*name, opts).unwrap();
+                    w.write_all(data).unwrap();
+                }
+            }
+            w.finish().unwrap();
+        }
+        buf
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn sweep_old_trees_removes_only_trash_directories() {
+        let root = temp_dir("oz-sweep-test");
+        fs::create_dir_all(root.join("zapret.old-1")).unwrap();
+        fs::write(root.join("zapret.old-1/f.txt"), b"x").unwrap();
+        fs::create_dir_all(root.join("zapret.old-2")).unwrap();
+        fs::create_dir_all(root.join("zapret")).unwrap();
+        fs::write(root.join("zapret/keep.txt"), b"k").unwrap();
+        sweep_old_trees(&root);
+        assert!(!root.join("zapret.old-1").exists());
+        assert!(!root.join("zapret.old-2").exists());
+        assert!(root.join("zapret/keep.txt").is_file());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn extract_strips_single_top_level_folder() {
+        let data = make_zip(&[
+            ("top/", b""),
+            ("top/bin/winws.exe", b"exe"),
+            ("top/lists/a.txt", b"a"),
+        ]);
+        let dir = temp_dir("oz-extract-prefix-test");
+        extract(&data, &dir, &AtomicBool::new(false)).unwrap();
+        assert!(dir.join("bin/winws.exe").is_file());
+        assert!(dir.join("lists/a.txt").is_file());
+        assert!(!dir.join("top").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_keeps_flat_layout() {
+        let data = make_zip(&[("bin/winws2.exe", b"exe"), ("lists/a.txt", b"a")]);
+        let dir = temp_dir("oz-extract-flat-test");
+        extract(&data, &dir, &AtomicBool::new(false)).unwrap();
+        assert!(has_winws(&dir));
+        assert!(dir.join("bin/winws2.exe").is_file());
+        assert!(dir.join("lists/a.txt").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

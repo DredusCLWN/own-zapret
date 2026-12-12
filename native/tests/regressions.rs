@@ -128,6 +128,133 @@ fn bat_parser_handles_continuations_quotes_and_case_without_running_shell() {
     assert!(arguments("winws.exe --x=%UNRESOLVED%", "", "", "12", "12").is_err());
 }
 
+/// flowseal- BAT-файлы (zapret-discord-youtube 2.x) содержат пустые строки
+/// внутри переноса "^" и переменные %LUA%/%YoutubeWSOptions%/%YoutubeWSProfile%.
+#[test]
+fn bat_parser_handles_blank_lines_and_flowseal_vars() {
+    let bat = concat!(
+        "@echo off\r\n",
+        "set \"BIN=%~dp0bin\\\"\r\n",
+        "call service.bat load_youtube_ws\r\n",
+        "start \"zapret: %~n0\" /min \"%BIN%winws2.exe\" --wf-tcp-out=80,%GameFilterTCP% %YoutubeWSOptions% ^\r\n",
+        "\r\n",
+        "--lua-init=@\"%LUA%blobs.lua\" ^\r\n",
+        "\r\n",
+        "%YoutubeWSProfile% ^\r\n",
+        "--name=\"Tail\" ^\r\n",
+        "--filter-udp=443 --new\r\n"
+    );
+    let out = ownzapret::profiles::arguments_with(
+        bat,
+        &ownzapret::profiles::BatVars {
+            bin: "C:\\App\\bin\\",
+            lists: "C:\\App\\lists\\",
+            lua: "C:\\App\\lua\\",
+            tcp: "12",
+            udp: "1024-65535",
+            youtube_options: "--wf-tcp-empty=1",
+            youtube_profile: "--name=GooglevideoWS --new",
+        },
+    )
+    .unwrap();
+    // Пустые строки не обрывают захват: хвостовые аргументы на месте.
+    assert!(out.contains("--name=\"Tail\""), "{out}");
+    assert!(out.contains("--filter-udp=443"), "{out}");
+    // Все переменные flowseal подставлены.
+    assert!(out.contains("--wf-tcp-out=80,12"), "{out}");
+    assert!(
+        out.contains("--lua-init=@\"C:\\App\\lua\\blobs.lua\""),
+        "{out}"
+    );
+    assert!(out.contains("--wf-tcp-empty=1"), "{out}");
+    assert!(out.contains("--name=GooglevideoWS"), "{out}");
+    assert!(!out.contains('%'), "{out}");
+}
+
+/// youtube_ws() должен совпадать с выводом :youtube_ws_status из service.bat
+/// (проверено прогоном service.bat в изолированном каталоге).
+#[test]
+fn youtube_ws_modes_match_service_bat() {
+    let t = Temp::new();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(opts.starts_with("--wf-tcp-empty=1 --ipcache-hostname=1"), "{opts}");
+    assert!(prof.contains("--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"), "{prof}");
+    assert!(prof.ends_with("--new"), "{prof}");
+
+    fs::create_dir_all(t.0.join("utils")).unwrap();
+    let file = t.0.join("utils/youtube_ws.enabled");
+    fs::write(&file, "mode=disabled").unwrap();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(opts.is_empty() && prof.is_empty(), "{opts}|{prof}");
+
+    fs::write(&file, "mode=ws-fake").unwrap();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(opts.ends_with(" --blob=gz:0x00000000"), "{opts}");
+    assert!(
+        prof.contains("--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5"),
+        "{prof}"
+    );
+
+    fs::write(&file, "mode=ws-disorder2").unwrap();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(
+        opts == "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"..\\lua\\wssize-compensate.lua\" --lua-init=@\"..\\lua\\wssize-retry.lua\"",
+        "{opts}"
+    );
+    assert!(
+        prof.contains("--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"),
+        "{prof}"
+    );
+
+    // Файл есть, но без корректной строки mode= -> service.bat выбирает disabled.
+    fs::write(&file, "mode=nonsense!").unwrap();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(opts.is_empty() && prof.is_empty(), "{opts}|{prof}");
+
+    // Неизвестный, но синтаксически валидный режим -> тоже disabled.
+    fs::write(&file, "mode=ws-typo").unwrap();
+    let (opts, prof) = ownzapret::profiles::youtube_ws(&t.0);
+    assert!(opts.is_empty() && prof.is_empty(), "{opts}|{prof}");
+}
+
+/// Регрессия: в дереве могут сосуществовать winws.exe (легаси) и winws2.exe
+/// (текущий lua-движок); BAT вызывает winws2.exe, но winws_bin раньше всегда
+/// брал winws.exe первым -> старый winws отклонял новые опции и падал.
+#[test]
+fn winws_selection_follows_the_bat() {
+    let t = Temp::new();
+    let zapret = t.0.join("zapret");
+    let bin = zapret.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("winws.exe"), b"legacy").unwrap();
+    fs::write(bin.join("winws2.exe"), b"current").unwrap();
+
+    // BAT вызывает winws2.exe -> выбираем winws2.exe, даже если winws.exe есть.
+    let bat = "start \"x\" /min \"%BIN%winws2.exe\" --wf-tcp-out=80 ^\r\n--new\r\n";
+    assert_eq!(ownzapret::profiles::winws_name(bat), Some("winws2.exe"));
+    assert_eq!(winws_bin(&zapret, bat).unwrap(), bin.join("winws2.exe"));
+
+    // BAT вызывает winws.exe -> выбираем winws.exe.
+    let bat = "start \"x\" /min \"%BIN%winws.exe\" --dpi-desync=fake\r\n";
+    assert_eq!(ownzapret::profiles::winws_name(bat), Some("winws.exe"));
+    assert_eq!(winws_bin(&zapret, bat).unwrap(), bin.join("winws.exe"));
+
+    // winws.exe отсутствует -> fallback на winws2.exe.
+    fs::remove_file(bin.join("winws.exe")).unwrap();
+    assert_eq!(
+        winws_bin(&zapret, "start \"x\" winws.exe --new").unwrap(),
+        bin.join("winws2.exe")
+    );
+
+    // Только winws.exe (старый дистрибутив) -> он и выбирается.
+    fs::remove_file(bin.join("winws2.exe")).unwrap();
+    fs::write(bin.join("winws.exe"), b"legacy").unwrap();
+    assert_eq!(
+        winws_bin(&zapret, "start \"x\" winws2.exe --new").unwrap(),
+        bin.join("winws.exe")
+    );
+}
+
 #[test]
 fn invalid_staging_tree_leaves_installed_engine_intact() {
     let t = Temp::new();

@@ -1,8 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
-mod theme;
-mod ui;
+mod ui_egui;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -38,13 +37,20 @@ fn main() {
             runtime.bootstrap()?;
             let config = ownzapret::config::ConfigStore::new(&root).load()?;
             let profiles = ownzapret::profiles::discover(&root, &config)?;
+            let zapret = root.join("zapret");
+            let (youtube_options, youtube_profile) = ownzapret::profiles::youtube_ws(&zapret);
             for name in &profiles {
-                ownzapret::profiles::arguments(
-                    &std::fs::read_to_string(root.join("zapret").join(name))?,
-                    "C:\\bin\\",
-                    "C:\\lists\\",
-                    "12",
-                    "1024-65535",
+                ownzapret::profiles::arguments_with(
+                    &std::fs::read_to_string(zapret.join(name))?,
+                    &ownzapret::profiles::BatVars {
+                        bin: "C:\\bin\\",
+                        lists: "C:\\lists\\",
+                        lua: "C:\\lua\\",
+                        tcp: "12",
+                        udp: "1024-65535",
+                        youtube_options: &youtube_options,
+                        youtube_profile: &youtube_profile,
+                    },
                 )?;
             }
             let report = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"profiles":profiles.len(),"targets":ownzapret::diagnostics::targets(&config,true).len(),"engines_started":false,"network_requests":false});
@@ -61,11 +67,12 @@ fn main() {
         return;
     }
     let offline = args.iter().any(|s| s == "--offline");
-    let auto_exit = args
-        .windows(2)
-        .find(|a| a[0] == "--auto-exit-ms")
-        .and_then(|a| a[1].parse::<u64>().ok());
-    if let Err(e) = ui::run(root.clone(), bundle, offline, auto_exit) {
+
+    // Spawn the worker thread and get the communication channels.
+    let (tx, rx, _cancel) = app::spawn(root.clone(), bundle, offline);
+
+    // Launch the egui-based UI.
+    if let Err(e) = ui_egui::run(tx, rx) {
         app::log(&root, &e.to_string());
         let text: Vec<u16> = format!("Не удалось запустить OwnZapret: {e}")
             .encode_utf16()
