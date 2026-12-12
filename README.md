@@ -11,6 +11,9 @@ Rust + Win32 (`native/`), без .NET и WebView.
 - Сборка поставки: `scripts/Build-OwnZapret-Rust.ps1` (нужен Rust и MSVC;
   суффиксы `-SkipTelegram` / `-OutputSuffix` дают Lite- и альтернативные варианты).
 - Тесты: `cargo test --manifest-path native/Cargo.toml`.
+- Иконка: `native/assets/icon.ico` (встраивается в exe через `native/build.rs`,
+  окно получает её же из `native/assets/icon.png`). Перерисовать:
+  `powershell -File scripts/New-OwnZapretIcon.ps1`.
 - CLI: `--offline` — без автопроверки обновлений; `--root ПАПКА` — отдельная
   папка данных; `--smoke --root ПАПКА` — проверка конфигов и профилей без сети
   (результат в `smoke-result.json`); `--quit` — завершить запущенный экземпляр.

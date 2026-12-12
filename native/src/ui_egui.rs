@@ -692,10 +692,13 @@ impl eframe::App for OwnZapretApp {
 }
 
 pub fn run(tx: Sender<Action>, rx: Receiver<Event>) -> eframe::Result<()> {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .unwrap_or_else(|e| panic!("не удалось загрузить иконку окна: {e}"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 640.0])
             .with_title("OwnZapret")
+            .with_icon(icon)
             .with_resizable(true),
         ..Default::default()
     };

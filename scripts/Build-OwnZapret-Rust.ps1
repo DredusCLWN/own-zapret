@@ -35,7 +35,7 @@ $ServiceBat = Join-Path $Output 'flowseal\service.bat'
 if (Test-Path -LiteralPath $ServiceBat) { Remove-Item -LiteralPath $ServiceBat }
 $Assets = Join-Path $Output 'Assets'
 New-Item -ItemType Directory -Path $Assets -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $ProjectRoot 'OwnZapret.App\Assets\app.ico') -Destination $Assets
+Copy-Item -LiteralPath (Join-Path $NativeRoot 'assets\icon.ico') -Destination (Join-Path $Assets 'app.ico')
 if (-not $SkipTelegram) {
     $Engine = Join-Path $ProjectRoot 'bundled\tg-ws-proxy\TgWsProxy_engine_windows.exe'
     if (-not (Test-Path -LiteralPath $Engine)) { throw 'Build the headless Telegram engine first.' }
